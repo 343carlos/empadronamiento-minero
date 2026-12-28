@@ -472,7 +472,7 @@ tbody td:first-child { color: var(--text-primary); font-weight: 600; }
       <div class="not-found" id="notFound">
         <div class="nf-icon">⚠️</div>
         <h3>Operador minero no encontrado</h3>
-        <p>El operador minero no se encuentra registrado en el sistema.<br>Verifique los datos proporcionados e intente nuevamente.</p>
+        <p>El operador minero no se encuentra registrado en el sistema.<br>Verifique nuevamente o contactese con el responsable de empadronamiento.</p>
       </div>
     </div>
   </div>
@@ -480,6 +480,7 @@ tbody td:first-child { color: var(--text-primary); font-weight: 600; }
 
 <!-- Firebase SDKs -->
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 
 <script>
@@ -495,14 +496,14 @@ const firebaseConfig = {
 };
 
 firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
 const database = firebase.database();
 const operadoresRef = database.ref('operadores');
 
 let operatorData = [];
 let systemData   = [];
 
-const USERS_VERIFICADOR = { asd: 'asd123', verificador: 'verif2024' };
-const USERS_OPERADOR    = { robert: 'rob123llanos', minero: 'minero2024' };
+// NOTA: Ya no existen users.
 
 // ===================== FIREBASE SYNC =====================
 function parseFirebaseItem(op) {
@@ -919,30 +920,76 @@ async function clearAllData() {
   }
 }
 
-// ===================== LOGINS =====================
+// ===================== LOGINS (FIREBASE AUTH) =====================
 function doOperatorLogin() {
-  const user = document.getElementById('operatorUser').value.trim();
-  const pass = document.getElementById('operatorPass').value.trim();
-  const err  = document.getElementById('operatorError');
-  if (USERS_OPERADOR[user] === pass) {
-    err.textContent = '';
-    goTo('operator');
-  } else err.textContent = '❌ Credenciales incorrectas.';
+  const email = document.getElementById('operatorUser').value.trim();
+  const pass  = document.getElementById('operatorPass').value.trim();
+  const err   = document.getElementById('operatorError');
+
+  if (!email || !pass) {
+    err.textContent = '❌ Ingrese usuario y contraseña.';
+    return;
+  }
+
+  auth.signInWithEmailAndPassword(email, pass)
+    .then((cred) => cred.user.getIdTokenResult())
+    .then((tokenResult) => {
+      if (tokenResult.claims.admin === true) {
+        err.textContent = '';
+        goTo('operator');
+      } else {
+        return auth.signOut().then(() => {
+          err.textContent = '❌ No tiene permisos de administrador.';
+        });
+      }
+    })
+    .catch(() => {
+      err.textContent = '❌ Credenciales incorrectas.';
+    });
 }
 
-function doOperatorLogout() { operatorData = []; renderTable(); goTo('home'); }
+function doOperatorLogout() {
+  auth.signOut().then(() => {
+    operatorData = [];
+    renderTable();
+    goTo('home');
+  });
+}
 
 function doLogin() {
-  const user = document.getElementById('loginUser').value.trim();
-  const pass = document.getElementById('loginPass').value.trim();
-  const err  = document.getElementById('loginError');
-  if (USERS_VERIFICADOR[user] === pass) {
-    err.textContent = '';
-    goTo('consulta');
-  } else err.textContent = '❌ Credenciales incorrectas.';
+  const email = document.getElementById('loginUser').value.trim();
+  const pass  = document.getElementById('loginPass').value.trim();
+  const err   = document.getElementById('loginError');
+
+  if (!email || !pass) {
+    err.textContent = '❌ Ingrese usuario y contraseña.';
+    return;
+  }
+
+  auth.signInWithEmailAndPassword(email, pass)
+    .then(() => {
+      err.textContent = '';
+      goTo('consulta');
+    })
+    .catch(() => {
+      err.textContent = '❌ Credenciales incorrectas.';
+    });
 }
 
-function doLogout() { goTo('home'); }
+function doLogout() {
+  auth.signOut().then(() => {
+    goTo('home');
+  });
+}
+
+// ===================== PROTECCIÓN DE SESIÓN =====================
+auth.onAuthStateChanged((user) => {
+  const activeScreen = document.querySelector('.screen.active');
+  if (!user && activeScreen &&
+      (activeScreen.id === 'screen-operator' || activeScreen.id === 'screen-consulta')) {
+    goTo('home');
+  }
+});
 
 // ===================== SEARCH & STATS =====================
 function doSearch() {
